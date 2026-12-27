@@ -1,0 +1,19 @@
+{
+  "name": "recurly-checkout",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Recurly Sandbox 테스트 결제 페이지 (단건/구독/취소/환불/웹훅)",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "recurly": "^4.85.0"
+  }
+}

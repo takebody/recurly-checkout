@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>구독결제 · Recurly 테스트</title>
+  <link rel="stylesheet" href="https://js.recurly.com/v4/recurly.css">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body data-mode="subscribe">
+  <div class="app">
+  <aside class="sidebar">
+    <div class="logo"><span class="logo-mark">R</span>Recurly Checkout</div>
+    <div class="site-switch"><span>Sandbox 테스트</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></div>
+    <nav>
+      <div class="nav-group">
+        <div class="nav-head"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>결제 테스트</div>
+        <a href="/">단건결제</a>
+        <a href="/subscribe.html">구독결제</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-head"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>고객 관리</div>
+        <a href="/admin.html">결제·구독 관리</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-head"><svg viewBox="0 0 24 24"><path d="M4 8l4 4-4 4M10 8l4 4-4 4M16 8l4 4-4 4"/></svg>Integrations</div>
+        <a href="/webhooks.html">웹훅 로그</a>
+      </div>
+      <div class="nav-group">
+        <a class="nav-head link" href="https://recurly.com/developers/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6z"/><path d="M9 11h6M9 15h6"/></svg>Developer Docs</a>
+      </div>
+    </nav>
+  </aside>
+  <div class="content">
+    <div class="topbar">
+      <div class="crumbs"><a href="/">Home</a><span>›</span>결제 테스트<span>›</span><b>구독결제</b></div>
+      <div class="top-links"><span class="env-pill">SANDBOX</span><a href="/webhooks.html">Webhooks</a></div>
+    </div>
+
+  <div class="page-head">
+      <div><h1>구독결제</h1><p class="sub">Sandbox에 등록된 Plan을 골라 구독을 생성합니다.</p></div>
+      <div class="head-actions" id="head-actions"></div>
+    </div>
+    <main>
+
+    <div class="grid">
+      <form id="checkout-form" autocomplete="off">
+        <section class="card">
+          <h2><span class="step">1</span>Plan 선택</h2>
+          <div id="product-list" class="product-list"><div class="empty">불러오는 중…</div></div>
+        </section>
+
+        <section class="card">
+          <h2><span class="step">2</span>고객 정보</h2>
+          <div class="field">
+            <label>이메일 (이 이메일로 Recurly Account를 찾고, 없으면 새로 만듭니다)</label>
+            <input type="email" id="email" required placeholder="tester@example.com">
+          </div>
+          <div class="row">
+            <div><label>이름 (First name)</label><input data-recurly="first_name" id="first_name" required value="Test"></div>
+            <div><label>성 (Last name)</label><input data-recurly="last_name" id="last_name" required value="User"></div>
+          </div>
+          <div class="row three">
+            <div><label>주소</label><input data-recurly="address1" value="400 Alabama St"></div>
+            <div><label>도시</label><input data-recurly="city" value="San Francisco"></div>
+            <div><label>주/State</label><input data-recurly="state" value="CA"></div>
+          </div>
+          <div class="row">
+            <div><label>우편번호</label><input data-recurly="postal_code" value="94110"></div>
+            <div><label>국가</label><input data-recurly="country" value="US"></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2><span class="step">3</span>결제수단</h2>
+          <div class="tabs">
+            <button type="button" data-tab="card" class="active">카드</button>
+            <button type="button" data-tab="paypal">PayPal</button>
+            <button type="button" data-tab="applepay">Apple Pay</button>
+          </div>
+
+          <div class="pane active" data-pane="card">
+            <div id="card-element"></div>
+            <div class="hint">
+              Sandbox 테스트 카드: <code>4111 1111 1111 1111</code> (성공) · 만료일은 미래 날짜, CVV는 아무 숫자<br>
+              3DS 테스트: Recurly 문서의 3-D Secure 테스트 카드(예: <code>4000 0000 0000 3220</code>)를 사용하세요.
+            </div>
+            <button type="submit" class="primary" id="pay-card" style="margin-top:14px">구독 시작하기</button>
+          </div>
+
+          <div class="pane" data-pane="paypal">
+            <button type="button" class="paypal-button" id="pay-paypal">PayPal로 결제</button>
+            <div class="hint" id="paypal-hint">Sandbox 사이트에 PayPal 게이트웨이가 연결돼 있어야 합니다.</div>
+          </div>
+
+          <div class="pane" data-pane="applepay">
+            <button type="button" class="apple-pay-button" id="pay-applepay" style="display:none"></button>
+            <div class="hint" id="applepay-hint">Apple Pay 사용 가능 여부를 확인하는 중…</div>
+          </div>
+        </section>
+      </form>
+
+      <aside>
+        <section class="card summary">
+          <h2>주문 요약</h2>
+          <div id="summary-lines"><div class="hint">상품을 선택하세요.</div></div>
+          <div class="line total"><span>합계</span><span id="summary-total">-</span></div>
+        </section>
+
+        <section class="card result" id="result"></section>
+      </aside>
+    </div>
+  </main>
+  </div>
+</div>
+
+  <dialog id="three-ds-dialog">
+    <h3>3-D Secure 인증</h3>
+    <div id="three-ds-container"></div>
+    <div class="buttons"><button type="button" id="three-ds-cancel">취소</button></div>
+  </dialog>
+
+  <script src="https://js.recurly.com/v4/recurly.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/checkout.js"></script>
+</body>
+</html>
