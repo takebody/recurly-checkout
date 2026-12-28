@@ -1,6 +1,6 @@
-// 단건/구독 결제 페이지 (Recurly.js: 카드 Elements · PayPal · Apple Pay · 3-D Secure)
+// 단건/구독 결제 페이지 (등록된 카드 Billing Info · PayPal · Apple Pay · 3-D Secure)
 (async () => {
-  const { api, money, toast, esc } = window.App
+  const { api, money, toast, esc, billingInfoHtml } = window.App
   const MODE = document.body.dataset.mode // 'purchase' | 'subscribe'
   const form = document.getElementById('checkout-form')
   const resultEl = document.getElementById('result')
@@ -23,12 +23,17 @@
   }
   recurly.configure({ publicKey: config.publicKey })
 
-  // 카드 Element
-  const elements = recurly.Elements()
-  const cardElement = elements.CardElement({
-    style: { fontSize: '15px', fontColor: '#1f2430', placeholder: { color: '#9ca3af' } }
+  // 등록된 카드(Billing Info) 목록: 이메일 입력 시 조회
+  const emailEl = document.getElementById('email')
+  const billingList = document.getElementById('billing-list')
+  let billingInfos = []
+  let loadedEmail = null
+  emailEl.addEventListener('change', () => loadBillingInfos())
+  document.getElementById('reload-billing').addEventListener('click', () => loadBillingInfos(true))
+  document.getElementById('go-cards').addEventListener('click', ev => {
+    const email = emailEl.value.trim()
+    if (email) ev.currentTarget.href = `/cards.html?email=${encodeURIComponent(email)}`
   })
-  cardElement.attach('#card-element')
 
   // 결제수단 탭
   document.querySelectorAll('.tabs button').forEach(btn => {
@@ -73,6 +78,47 @@
     onSelectionChange()
   }
 
+  // ---------- 등록된 카드 ----------
+  async function loadBillingInfos (force = false) {
+    const email = emailEl.value.trim()
+    if (!email) {
+      billingInfos = []
+      loadedEmail = null
+      billingList.innerHTML = '<div class="empty">이메일을 입력하면 등록된 카드를 불러옵니다.</div>'
+      return
+    }
+    if (!force && email === loadedEmail) return
+    billingList.innerHTML = '<div class="empty">불러오는 중…</div>'
+    try {
+      const res = await api(`/api/billing-infos?email=${encodeURIComponent(email)}`)
+      loadedEmail = email
+      billingInfos = res.billingInfos
+    } catch (e) {
+      billingList.innerHTML = `<div class="empty">조회 실패: ${esc(e.message)}</div>`
+      return
+    }
+    if (!billingInfos.length) {
+      billingList.innerHTML = `<div class="empty">이 이메일로 등록된 카드가 없습니다.<br>
+        <a href="/cards.html?email=${encodeURIComponent(email)}">카드 등록 페이지에서 먼저 등록하세요 →</a></div>`
+      return
+    }
+    // 기본(primary) 결제수단을 미리 선택
+    const defaultId = (billingInfos.find(b => b.primary) || billingInfos[0]).id
+    billingList.innerHTML = billingInfos.map(b => `
+      <label class="product billing-pick${b.id === defaultId ? ' selected' : ''}">
+        <input type="radio" name="billing_info" value="${esc(b.id)}" ${b.id === defaultId ? 'checked' : ''}>
+        ${billingInfoHtml(b)}
+      </label>`).join('')
+  }
+  billingList.addEventListener('change', () => {
+    billingList.querySelectorAll('.product').forEach(el =>
+      el.classList.toggle('selected', el.querySelector('input').checked))
+  })
+
+  function selectedBillingInfoId () {
+    return billingList.querySelector('input[name=billing_info]:checked')?.value || null
+  }
+
   function unitText (u) { return u === 'days' ? '일' : u === 'months' ? '개월' : (u || '') }
   function intervalText (p) { return `${p.intervalLength}${unitText(p.intervalUnit)}마다` }
 
@@ -114,13 +160,14 @@
     if (!selection().length) throw new Error(MODE === 'purchase' ? 'Item을 선택하세요.' : 'Plan을 선택하세요.')
   }
 
-  async function submitToServer (tokenId, threeDSecureActionResultTokenId) {
+  // payment: { tokenId } (PayPal/Apple Pay) 또는 { billingInfoId } (등록된 카드)
+  async function submitToServer (payment, threeDSecureActionResultTokenId) {
     const sel = selection()
     const body = {
-      email: document.getElementById('email').value.trim(),
+      email: emailEl.value.trim(),
       firstName: document.getElementById('first_name').value.trim(),
       lastName: document.getElementById('last_name').value.trim(),
-      tokenId,
+      ...payment,
       threeDSecureActionResultTokenId
     }
     if (MODE === 'purchase') body.items = sel.map(p => ({ code: p.code, quantity: p.quantity }))
@@ -130,7 +177,7 @@
     try {
       const res = await api(MODE === 'purchase' ? '/api/purchase' : '/api/subscribe', { method: 'POST', body })
       if (res.threeDSecureActionTokenId) {
-        return start3DS(res.threeDSecureActionTokenId, tokenId)
+        return start3DS(res.threeDSecureActionTokenId, payment)
       }
       showResult(true, MODE === 'purchase' ? '결제가 완료되었습니다.' : '구독이 생성되었습니다.', res)
       toast('완료되었습니다.')
@@ -141,17 +188,18 @@
     }
   }
 
-  // 카드
+  // 등록된 카드(Billing Info)로 결제
   form.addEventListener('submit', (ev) => {
     ev.preventDefault()
     if (busy) return
     try { validate() } catch (e) { return toast(e.message, true) }
-    setBusy(true)
-    recurly.token(elements, form, (err, token) => {
-      setBusy(false)
-      if (err) return showResult(false, '카드 토큰 생성 실패', err)
-      submitToServer(token.id)
-    })
+    if (emailEl.value.trim() !== loadedEmail) {
+      loadBillingInfos()
+      return toast('등록된 카드를 불러왔습니다. 카드를 확인한 뒤 다시 결제하세요.', true)
+    }
+    const billingInfoId = selectedBillingInfoId()
+    if (!billingInfoId) return toast('결제할 Billing Info를 선택하세요.', true)
+    submitToServer({ billingInfoId })
   })
 
   // PayPal
@@ -168,7 +216,7 @@
       : recurly.PayPal({ display: { displayName: 'Recurly Test Store' } })
     paypal.on('error', err => showResult(false, 'PayPal 오류', err))
     paypal.on('cancel', () => toast('PayPal 결제가 취소되었습니다.', true))
-    paypal.on('token', token => submitToServer(token.id))
+    paypal.on('token', token => submitToServer({ tokenId: token.id }))
     btn.addEventListener('click', () => {
       try { validate() } catch (e) { return toast(e.message, true) }
       paypal.start()
@@ -212,7 +260,7 @@
     })
     instance.on('error', err => showResult(false, 'Apple Pay 오류', err))
     instance.on('cancel', () => toast('Apple Pay 결제가 취소되었습니다.', true))
-    instance.on('token', token => submitToServer(token.id))
+    instance.on('token', token => submitToServer({ tokenId: token.id }))
   }
   document.getElementById('pay-applepay').addEventListener('click', () => {
     try { validate() } catch (e) { return toast(e.message, true) }
@@ -220,7 +268,7 @@
   })
 
   // ---------- 3-D Secure ----------
-  function start3DS (actionTokenId, originalTokenId) {
+  function start3DS (actionTokenId, payment) {
     const dialog = document.getElementById('three-ds-dialog')
     const container = document.getElementById('three-ds-container')
     container.innerHTML = ''
@@ -233,7 +281,7 @@
     threeDSecure.on('token', resultToken => {
       dialog.close()
       toast('3DS 인증 완료 - 결제를 다시 요청합니다.')
-      submitToServer(originalTokenId, resultToken.id)
+      submitToServer(payment, resultToken.id)
     })
     dialog.showModal()
     threeDSecure.attach(container)

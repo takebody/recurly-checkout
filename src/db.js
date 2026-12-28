@@ -78,6 +78,21 @@ CREATE TABLE IF NOT EXISTS webhook_events (
   payload TEXT,
   received_at TEXT
 );
+
+-- Recurly API 요청/응답 로그 (Authorization 헤더는 저장하지 않음)
+CREATE TABLE IF NOT EXISTS api_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT,
+  app_request TEXT,
+  method TEXT,
+  path TEXT,
+  status INTEGER,
+  duration_ms INTEGER,
+  request_id TEXT,
+  error TEXT,
+  request_body TEXT,
+  response_body TEXT
+);
 `)
 
 const iso = (v) => (v instanceof Date ? v.toISOString() : v ?? null)
@@ -187,8 +202,45 @@ function listWebhookEvents (limit = 200) {
   return db.prepare('SELECT * FROM webhook_events ORDER BY received_at DESC LIMIT ?').all(limit)
 }
 
+// ---------- API 로그 ----------
+const API_LOG_KEEP = 2000
+
+function insertApiLog (l) {
+  db.prepare(`
+    INSERT INTO api_logs (created_at, app_request, method, path, status, duration_ms, request_id, error,
+      request_body, response_body)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(l.createdAt, l.appRequest ?? null, l.method, l.path, l.status ?? null, l.durationMs ?? null,
+    l.requestId ?? null, l.error ?? null, l.requestBody ?? null, l.responseBody ?? null)
+  // 오래된 로그 정리
+  db.prepare('DELETE FROM api_logs WHERE id <= (SELECT MAX(id) FROM api_logs) - ?').run(API_LOG_KEEP)
+}
+
+// 목록에는 본문 대신 크기만 내려준다 (상세 조회에서 본문 제공)
+function listApiLogs ({ limit = 200, q } = {}) {
+  const where = q ? 'WHERE path LIKE ? OR app_request LIKE ? OR request_id LIKE ?' : ''
+  const args = q ? [`%${q}%`, `%${q}%`, `%${q}%`] : []
+  return db.prepare(`
+    SELECT id, created_at, app_request, method, path, status, duration_ms, request_id, error,
+      length(request_body) AS request_size, length(response_body) AS response_size
+    FROM api_logs ${where} ORDER BY id DESC LIMIT ?
+  `).all(...args, limit)
+}
+
+function getApiLog (id) {
+  return db.prepare('SELECT * FROM api_logs WHERE id = ?').get(id)
+}
+
+function clearApiLogs () {
+  db.prepare('DELETE FROM api_logs').run()
+}
+
 module.exports = {
   db,
+  insertApiLog,
+  listApiLogs,
+  getApiLog,
+  clearApiLogs,
   upsertAccount,
   upsertInvoice,
   upsertTransaction,

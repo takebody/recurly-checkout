@@ -20,11 +20,14 @@
       </div>
       <div class="nav-group">
         <div class="nav-head"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>고객 관리</div>
+        <a href="/cards.html">카드 등록</a>
         <a href="/admin.html">결제·구독 관리</a>
+        <a href="/invoices.html">Invoice · Transaction</a>
       </div>
       <div class="nav-group">
         <div class="nav-head"><svg viewBox="0 0 24 24"><path d="M4 8l4 4-4 4M10 8l4 4-4 4M16 8l4 4-4 4"/></svg>Integrations</div>
         <a href="/webhooks.html">웹훅 로그</a>
+        <a href="/api-logs.html">API 로그</a>
       </div>
       <div class="nav-group">
         <a class="nav-head link" href="https://recurly.com/developers/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6z"/><path d="M9 11h6M9 15h6"/></svg>Developer Docs</a>
@@ -74,17 +77,19 @@
         <section class="card">
           <h2><span class="step">3</span>결제수단</h2>
           <div class="tabs">
-            <button type="button" data-tab="card" class="active">카드</button>
+            <button type="button" data-tab="card" class="active">등록된 카드</button>
             <button type="button" data-tab="paypal">PayPal</button>
             <button type="button" data-tab="applepay">Apple Pay</button>
           </div>
 
           <div class="pane active" data-pane="card">
-            <div id="card-element"></div>
-            <div class="hint">
-              Sandbox 테스트 카드: <code>4111 1111 1111 1111</code> (성공) · 만료일은 미래 날짜, CVV는 아무 숫자<br>
-              3DS 테스트: Recurly 문서의 3-D Secure 테스트 카드(예: <code>4000 0000 0000 3220</code>)를 사용하세요.
+            <div class="toolbar" style="margin-bottom:10px">
+              <span class="hint" style="margin:0">위 이메일 Account에 등록된 Billing Info를 선택하세요.</span>
+              <span class="spacer"></span>
+              <button type="button" class="sm" id="reload-billing">불러오기</button>
+              <a class="btn sm" id="go-cards" href="/cards.html">카드 등록 →</a>
             </div>
+            <div id="billing-list" class="product-list"><div class="empty">이메일을 입력하면 등록된 카드를 불러옵니다.</div></div>
             <button type="submit" class="primary" id="pay-card" style="margin-top:14px">구독 시작하기</button>
           </div>
 

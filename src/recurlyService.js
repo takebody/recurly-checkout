@@ -10,6 +10,8 @@ if (!process.env.RECURLY_API_KEY) {
 }
 const client = new recurly.Client(process.env.RECURLY_API_KEY || 'missing',
   process.env.RECURLY_REGION ? { region: process.env.RECURLY_REGION } : undefined)
+// 모든 Recurly API 요청/응답을 api_logs에 기록
+require('./apiLog').instrument(client)
 
 function log (action, detail) {
   console.log(`[recurly] ${action}`, detail ?? '')
@@ -59,6 +61,80 @@ async function findAccountByEmail (email) {
   return null
 }
 
+function newAccountCode () {
+  return `test-${crypto.randomBytes(6).toString('hex')}`
+}
+
+async function getOrCreateAccount ({ email, firstName, lastName }) {
+  const existing = await findAccountByEmail(email)
+  if (existing) return existing
+  const code = newAccountCode()
+  log('createAccount', { email, code })
+  const account = await client.createAccount({ code, email, firstName, lastName })
+  store.upsertAccount(account)
+  return account
+}
+
+// ---------- Billing Info (Wallet) ----------
+function summarizeBillingInfo (b) {
+  const pm = b.paymentMethod || {}
+  return {
+    id: b.id,
+    primary: !!b.primaryPaymentMethod,
+    backup: !!b.backupPaymentMethod,
+    type: pm.object || null,
+    cardType: pm.cardType || null,
+    lastFour: pm.lastFour || null,
+    expMonth: pm.expMonth || null,
+    expYear: pm.expYear || null,
+    firstName: b.firstName,
+    lastName: b.lastName,
+    createdAt: b.createdAt,
+    updatedAt: b.updatedAt
+  }
+}
+
+function summarizeAccount (a) {
+  return a && { id: a.id, code: a.code, email: a.email, firstName: a.firstName, lastName: a.lastName }
+}
+
+async function listBillingInfosByEmail (email) {
+  if (!email) throw Object.assign(new Error('이메일은 필수입니다.'), { status: 400 })
+  const account = await findAccountByEmail(email)
+  if (!account) return { account: null, billingInfos: [] }
+  const infos = await collect(client.listBillingInfos(account.id, { params: { limit: 50 } }))
+  return { account: summarizeAccount(account), billingInfos: infos.map(summarizeBillingInfo) }
+}
+
+async function addBillingInfo (input) {
+  const { email, tokenId, threeDSecureActionResultTokenId, primary } = input
+  if (!email) throw Object.assign(new Error('이메일은 필수입니다.'), { status: 400 })
+  if (!tokenId) throw Object.assign(new Error('카드 토큰이 없습니다.'), { status: 400 })
+
+  const account = await getOrCreateAccount(input)
+  const body = buildBillingInfo({ tokenId, threeDSecureActionResultTokenId })
+  if (primary) body.primaryPaymentMethod = true
+
+  log('createBillingInfo', { accountId: account.id, primary: !!primary })
+  try {
+    const info = await client.createBillingInfo(account.id, body)
+    return { ok: true, account: summarizeAccount(account), billingInfo: summarizeBillingInfo(info) }
+  } catch (err) {
+    const actionTokenId = extract3DS(err)
+    if (actionTokenId) {
+      log('3DS 인증 필요 (카드 등록)', actionTokenId)
+      return { threeDSecureActionTokenId: actionTokenId }
+    }
+    throw err
+  }
+}
+
+async function removeBillingInfo (accountId, billingInfoId) {
+  log('removeABillingInfo', { accountId, billingInfoId })
+  await client.removeABillingInfo(accountId, billingInfoId)
+  return { ok: true }
+}
+
 // ---------- 결제 공통 ----------
 function buildBillingInfo ({ tokenId, threeDSecureActionResultTokenId }) {
   const billingInfo = { tokenId }
@@ -98,27 +174,39 @@ function formatError (err) {
 }
 
 async function purchase (input, { lineItems, subscriptions }) {
-  const { email, firstName, lastName } = input
+  const { email, firstName, lastName, billingInfoId } = input
   if (!email) throw Object.assign(new Error('이메일은 필수입니다.'), { status: 400 })
-  if (!input.tokenId) throw Object.assign(new Error('결제수단 토큰이 없습니다.'), { status: 400 })
+  if (!input.tokenId && !billingInfoId) {
+    throw Object.assign(new Error('결제수단(Billing Info 또는 토큰)이 없습니다.'), { status: 400 })
+  }
 
   const existing = await findAccountByEmail(email)
-  const billingInfo = buildBillingInfo(input)
-  const account = existing
-    ? { id: existing.id, billingInfo }
-    : {
-        code: `test-${crypto.randomBytes(6).toString('hex')}`,
-        email,
-        firstName,
-        lastName,
-        billingInfo
-      }
+  let account
+  if (billingInfoId) {
+    // 등록된 Billing Info(Wallet)로 결제: 해당 이메일 계정의 결제수단인지 확인
+    if (!existing) throw Object.assign(new Error('이 이메일로 등록된 Account가 없습니다. 카드 등록 후 결제하세요.'), { status: 400 })
+    await client.getABillingInfo(existing.id, billingInfoId)
+    if (input.threeDSecureActionResultTokenId) {
+      // 3DS Challenge 결과를 저장된 Billing Info에 반영한 뒤 재결제
+      log('updateABillingInfo (3DS 결과 반영)', billingInfoId)
+      await client.updateABillingInfo(existing.id, billingInfoId, {
+        threeDSecureActionResultTokenId: input.threeDSecureActionResultTokenId
+      })
+    }
+    account = { id: existing.id }
+  } else {
+    const billingInfo = buildBillingInfo(input)
+    account = existing
+      ? { id: existing.id, billingInfo }
+      : { code: newAccountCode(), email, firstName, lastName, billingInfo }
+  }
 
   const body = { currency: CURRENCY, account }
+  if (billingInfoId) body.billingInfoId = billingInfoId
   if (lineItems) body.lineItems = lineItems
   if (subscriptions) body.subscriptions = subscriptions
 
-  log('createPurchase', { email, existing: !!existing, lineItems, subscriptions })
+  log('createPurchase', { email, existing: !!existing, billingInfoId, lineItems, subscriptions })
   try {
     const collection = await client.createPurchase(body)
     const accountId = await saveCollection(collection, existing?.id)
@@ -236,6 +324,112 @@ async function syncAccountInvoices (accountId) {
   invoices.forEach(store.upsertInvoice)
 }
 
+// ---------- Invoice · Transaction 조회 (Recurly에서 직접) ----------
+async function firstPage (pager) {
+  for await (const page of pager.eachPage()) return page
+  return []
+}
+
+function listParams ({ limit, ...filters }) {
+  const params = { limit: Math.min(Math.max(Number(limit) || 50, 1), 200), order: 'desc', sort: 'created_at' }
+  for (const [k, v] of Object.entries(filters)) if (v != null && v !== '') params[k] = v
+  return { params }
+}
+
+async function accountIdForEmail (email) {
+  if (!email) return null
+  const acc = await findAccountByEmail(email)
+  if (!acc) throw Object.assign(new Error('이 이메일의 Account가 없습니다.'), { status: 404 })
+  return acc.id
+}
+
+function paymentMethodText (pm) {
+  if (!pm) return null
+  if (pm.object === 'credit_card') {
+    return `${pm.cardType || 'Card'} ****${pm.lastFour || ''}`
+  }
+  return pm.object || null
+}
+
+function summarizeTransaction (t) {
+  return {
+    id: t.id,
+    uuid: t.uuid,
+    type: t.type,
+    origin: t.origin,
+    status: t.status,
+    success: t.success,
+    amount: t.amount,
+    currency: t.currency,
+    paymentMethod: paymentMethodText(t.paymentMethod),
+    billingInfoId: t.billingInfoId || null,
+    account: t.account && { id: t.account.id, code: t.account.code, email: t.account.email },
+    invoice: t.invoice && { id: t.invoice.id, number: t.invoice.number },
+    statusMessage: t.statusMessage,
+    gatewayMessage: t.gatewayMessage,
+    gatewayReference: t.gatewayReference,
+    createdAt: t.createdAt,
+    collectedAt: t.collectedAt,
+    voidedAt: t.voidedAt
+  }
+}
+
+function summarizeInvoice (inv) {
+  return {
+    id: inv.id,
+    number: inv.number,
+    type: inv.type,
+    origin: inv.origin,
+    state: inv.state,
+    total: inv.total,
+    paid: inv.paid,
+    balance: inv.balance,
+    refundableAmount: inv.refundableAmount,
+    currency: inv.currency,
+    account: inv.account && { id: inv.account.id, code: inv.account.code, email: inv.account.email },
+    subscriptionIds: inv.subscriptionIds || [],
+    createdAt: inv.createdAt,
+    closedAt: inv.closedAt
+  }
+}
+
+async function listRemoteInvoices ({ email, limit, state, type } = {}) {
+  const accountId = await accountIdForEmail(email)
+  const opts = listParams({ limit, state, type })
+  const pager = accountId ? client.listAccountInvoices(accountId, opts) : client.listInvoices(opts)
+  return (await firstPage(pager)).map(summarizeInvoice)
+}
+
+async function listRemoteTransactions ({ email, limit, type, success } = {}) {
+  const accountId = await accountIdForEmail(email)
+  const opts = listParams({ limit, type, success })
+  const pager = accountId ? client.listAccountTransactions(accountId, opts) : client.listTransactions(opts)
+  return (await firstPage(pager)).map(summarizeTransaction)
+}
+
+// 상세: 요약 + 원본 리소스 JSON
+function rawJson (resource) {
+  return JSON.parse(JSON.stringify(resource, (k, v) => (k.startsWith('_') ? undefined : v)))
+}
+
+async function getInvoiceDetail (id) {
+  const inv = await client.getInvoice(id)
+  return {
+    summary: summarizeInvoice(inv),
+    lineItems: (inv.lineItems || []).map(li => ({
+      id: li.id, type: li.type, description: li.description, quantity: li.quantity,
+      unitAmount: li.unitAmount, amount: li.amount, state: li.state, origin: li.origin
+    })),
+    transactions: (inv.transactions || []).map(summarizeTransaction),
+    raw: rawJson(inv)
+  }
+}
+
+async function getTransactionDetail (id) {
+  const t = await client.getTransaction(id)
+  return { summary: summarizeTransaction(t), raw: rawJson(t) }
+}
+
 // ---------- 동기화 ----------
 async function sync (type, id) {
   if (type === 'subscription') {
@@ -256,6 +450,9 @@ module.exports = {
   CURRENCY,
   listItems,
   listPlans,
+  listBillingInfosByEmail,
+  addBillingInfo,
+  removeBillingInfo,
   purchaseItems,
   subscribe,
   cancelSubscription,
@@ -264,6 +461,10 @@ module.exports = {
   refundInvoice,
   voidInvoice,
   syncAccountInvoices,
+  listRemoteInvoices,
+  listRemoteTransactions,
+  getInvoiceDetail,
+  getTransactionDetail,
   sync,
   formatError
 }
