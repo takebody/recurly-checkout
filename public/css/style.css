@@ -184,6 +184,34 @@ button.warn { color: #9a6200; border-color: #e7cf9f; }
 .product .meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .product .price { font-weight: 600; }
 .product input.qty { width: 66px; padding: 6px 8px; }
+.product.billing { grid-template-columns: 1fr auto auto; cursor: default; }
+.product .name .badge { margin-left: 6px; font-family: inherit; font-weight: 400; }
+
+/* Invoice · Transaction / API 로그 */
+tr.clickable { cursor: pointer; }
+.filters { flex-wrap: wrap; align-items: flex-end; }
+.filters > div { min-width: 130px; }
+.filters > div:first-child { min-width: 240px; }
+.filters label { margin-bottom: 4px; }
+dialog.wide { width: min(960px, 94vw); max-height: 88vh; }
+dialog h4, .payload h4 { margin: 18px 0 8px; font-size: 13px; }
+dl.kv { display: grid; grid-template-columns: 170px 1fr; gap: 6px 14px; margin: 12px 0 0; font-size: 13.5px; }
+dl.kv dt { color: var(--muted); }
+dl.kv dd { margin: 0; }
+table.mini { font-size: 12.5px; border: 1px solid var(--line-soft); border-radius: 6px; }
+table.mini th, table.mini td { padding: 7px 10px; }
+tr.detail-row > td { background: var(--panel-soft); }
+tr.detail-row:hover { background: inherit; }
+.payload { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.payload h4 { margin-top: 0; word-break: break-all; }
+.payload pre { margin: 0; background: #fff; border: 1px solid var(--line-soft); padding: 10px; border-radius: 6px;
+  max-height: 420px; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+
+/* 카드 등록 */
+.lookup { display: flex; gap: 10px; align-items: flex-end; }
+.lookup button { height: 40px; flex-shrink: 0; }
+label.check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 13px; margin: 4px 0 0; }
+label.check input { width: auto; accent-color: var(--navy); }
 
 /* ---------- 결제수단 탭 ---------- */
 .tabs { display: flex; border: 1px solid #c9c6bf; border-radius: 6px; overflow: hidden; margin-bottom: 16px; }

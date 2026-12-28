@@ -52,6 +52,18 @@ window.App = (() => {
     return `<span class="badge ${STATE_COLORS[state] || ''}">${esc(state || '-')}</span>`
   }
 
+  // Billing Info 한 줄 표시 (카드 등록 · 결제 페이지 공용)
+  function billingInfoHtml (b) {
+    const exp = b.expMonth ? ` · 만료 ${String(b.expMonth).padStart(2, '0')}/${b.expYear}` : ''
+    const method = b.type === 'credit_card'
+      ? `${esc(b.cardType || 'Card')} ****${esc(b.lastFour || '')}${exp}`
+      : esc(b.type || '결제수단')
+    const flags = (b.primary ? ' <span class="badge green">primary</span>' : '') +
+      (b.backup ? ' <span class="badge blue">backup</span>' : '')
+    return `<div><div class="name mono">${esc(b.id)}${flags}</div>
+      <div class="meta">${method} · ${esc([b.firstName, b.lastName].filter(Boolean).join(' '))}</div></div>`
+  }
+
   function markNav () {
     const page = location.pathname.replace(/\.html$/, '').replace(/^\/$/, '/index')
     document.querySelectorAll('.sidebar nav a:not(.link)').forEach(a => {
@@ -61,5 +73,5 @@ window.App = (() => {
   }
   document.addEventListener('DOMContentLoaded', markNav)
 
-  return { api, money, dt, toast, esc, badge }
+  return { api, money, dt, toast, esc, badge, billingInfoHtml }
 })()
